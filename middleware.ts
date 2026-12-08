@@ -1,8 +1,8 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
-// /api/intake authenticates with an API key, not a session.
-const PUBLIC_PATHS = ['/login', '/auth', '/api/intake'];
+// /api/intake, /api/deals and /api/crm/sync authenticate with an API key, not a session.
+const PUBLIC_PATHS = ['/login', '/auth', '/api/intake', '/api/deals', '/api/crm/sync'];
 
 export async function middleware(request: NextRequest) {
   // Fail with a readable message instead of a crash when Vercel env vars are missing.

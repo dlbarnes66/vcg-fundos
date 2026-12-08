@@ -17,7 +17,7 @@ await db.exec(`
   alter table storage.objects enable row level security;
   create function storage.foldername(name text) returns text[] language sql as $$ select string_to_array(name, '/') $$;
 `);
-for (const m of ['0001_init.sql', '0002_crm_handoff.sql', '0003_team_and_funds.sql', '0004_document_studio.sql', '0005_investor_onboarding.sql', '0006_mfa_notify_cleanup.sql', '0007_counsel_role.sql', '0008_counsel_review.sql', '0009_compliance_tracking.sql', '0010_lpa_category.sql', '0011_capital_calls.sql', '0012_accountant_role.sql', '0013_accountant_access.sql', '0014_cleanup_and_future_raise.sql']) await db.exec(readFileSync(`${root}/supabase/migrations/${m}`, 'utf8'));
+for (const m of ['0001_init.sql', '0002_crm_handoff.sql', '0003_team_and_funds.sql', '0004_document_studio.sql', '0005_investor_onboarding.sql', '0006_mfa_notify_cleanup.sql', '0007_counsel_role.sql', '0008_counsel_review.sql', '0009_compliance_tracking.sql', '0010_lpa_category.sql', '0011_capital_calls.sql', '0012_accountant_role.sql', '0013_accountant_access.sql', '0014_cleanup_and_future_raise.sql', '0015_crm_sync_and_deals.sql']) await db.exec(readFileSync(`${root}/supabase/migrations/${m}`, 'utf8'));
 await db.exec(readFileSync(`${root}/supabase/seed.sql`, 'utf8'));
 
 const owner = '11111111-1111-1111-1111-111111111111';
@@ -501,3 +501,41 @@ ok((await db.query(`select held_reason from investors where id='${hold}'`)).rows
 threw = false; try { await as(ir, `update investors set held_reason='bogus' where id='${hold}'`); } catch { threw = true; }
 ok(threw, 'unknown hold reason rejected');
 ok((await as(ncUser, `select 1 from investors where id='${hold}'`)).rows.length === 0, 'other investors cannot see future-raise contacts');
+
+// ── CRM OS sync + deals (0015) ──
+{
+const key2 = (await as(owner, `select create_intake_key('${vcgOrg}','CRM OS sync') k`)).rows[0].k;
+threw = false;
+try { await asAnon(`select crm_sync('fos_bad')`); } catch { threw = true; }
+ok(threw, 'crm_sync rejects a bad key');
+await asAnon(`select intake_investor('${key2}','crm_os','c-500','Synced Person','synced@x.com', null, null, 50000)`);
+const sync = (await asAnon(`select crm_sync('${key2}') s`)).rows[0].s;
+ok(Array.isArray(sync.investors) && sync.investors.some((i) => i.external_id === 'c-500' && i.stage === 'qualified'), 'crm_sync returns handed-off investors with stage');
+ok(sync.investors.every((i) => i.external_id), 'crm_sync returns only CRM-linked investors');
+ok(sync.fund && Number(sync.fund.target_size) === 10000000 && Number(sync.totals.committed) > 0, 'crm_sync returns fund target and totals');
+ok(typeof sync.by_stage === 'object' && sync.by_stage.qualified >= 1, 'crm_sync returns counts by stage');
+const otherKey = (await as(other, `select create_intake_key('${otherOrg}','x') k`)).rows[0].k;
+const otherSync = (await asAnon(`select crm_sync('${otherKey}') s`)).rows[0].s;
+ok(otherSync.investors.length === 0 && Number(otherSync.totals.investors) === 0, 'crm_sync is scoped to the key org');
+
+const d1 = (await asAnon(`select intake_deal('${key2}','crm_os','deal-1','Maple Court Apartments','Raleigh, NC','loi',48,4200000,1500000,'{"lp_irr":0.141,"dscr":1.31}','https://crm.vcgnow.com/pipeline') r`)).rows[0].r;
+ok(d1.created === true && d1.status === 'loi', 'intake_deal creates a deal');
+const d2 = (await asAnon(`select intake_deal('${key2}','crm_os','deal-1','Maple Court Apartments',null,'under_contract') r`)).rows[0].r;
+ok(d2.created === false && d2.deal_id === d1.deal_id && d2.status === 'under_contract', 'intake_deal updates by external id');
+const drow = (await db.query(`select * from deals where id='${d1.deal_id}'`)).rows[0];
+ok(drow.units === 48 && Number(drow.purchase_price) === 4200000 && drow.fund_id, 'deal keeps details and links to the raising fund');
+threw = false;
+try { await asAnon(`select intake_deal('${key2}','crm_os','deal-2','X',null,'bogus')`); } catch { threw = true; }
+ok(threw, 'intake_deal rejects bad status');
+threw = false;
+try { await asAnon(`select intake_deal('${key2}','crm_os','deal-3','X',null,'loi',null,null,null,null,'javascript:alert(1)')`); } catch { threw = true; }
+ok(threw, 'intake_deal rejects non-https links');
+ok((await as(owner, `select * from deals`)).rows.length === 1, 'staff see deals');
+ok((await as(lpA, `select * from deals`)).rows.length === 0, 'investors never see deals');
+ok((await as(other, `select * from deals`)).rows.length === 0, 'other org cannot see deals');
+ok((await asAnon(`select * from deals`)).rows.length === 0, 'anon cannot read deals');
+threw = false;
+try { await as(owner, `insert into deals (organization_id, external_id, name) values ('${vcgOrg}','x','Direct')`); } catch { threw = true; }
+ok(threw, 'deals can only be created through intake_deal');
+ok((await db.query(`select count(*)::int n from audit_events where target_table='deals'`)).rows[0].n >= 2, 'deal changes are audited');
+}
