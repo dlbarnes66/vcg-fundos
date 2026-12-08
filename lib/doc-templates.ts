@@ -1,3 +1,4 @@
+import { WATERFALL_TYPES } from '@/lib/labels';
 // Outlines for each fund document. The AI drafts one section at a time from these
 // instructions plus the fund's own data. Counsel finalizes; these are starting drafts.
 
@@ -113,6 +114,7 @@ export function fundFacts(fund: {
     ['Minimum commitment', Number(fund.min_commitment) > 0 ? money(fund.min_commitment) : null],
     ['Preferred return', Number(fund.pref_rate) > 0 ? `${pct(fund.pref_rate)} per year, ${String(t.pref_compounding ?? 'simple').replace('_', ' ')}` : null],
     ['Management fee rate', Number(fund.mgmt_fee_rate) > 0 ? `${pct(fund.mgmt_fee_rate)} per year (basis not specified unless stated in notes)` : null],
+    ['Distribution waterfall', t.waterfall_type ? WATERFALL_TYPES[t.waterfall_type] ?? t.waterfall_type : null],
     ['GP catch-up', t.gp_catch_up],
     ['Carried interest split', t.carry_split],
     ['Distribution frequency', t.distribution_frequency],

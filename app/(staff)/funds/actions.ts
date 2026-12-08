@@ -22,6 +22,12 @@ function pct(f: FormData, k: string, label: string) {
   return (Number(raw) / 100).toFixed(6).replace(/0+$/, '').replace(/\.$/, '') || '0';
 }
 
+function waterfallType(f: FormData) {
+  const v = text(f, 'waterfall_type', 20);
+  if (v && !['whole_fund', 'deal_by_deal'].includes(v)) throw new Error('Unknown waterfall type');
+  return v;
+}
+
 function fundFields(f: FormData) {
   const name = text(f, 'name');
   if (!name) throw new Error('Fund name is required');
@@ -41,6 +47,7 @@ function fundFields(f: FormData) {
       target_net_irr: text(f, 'target_net_irr', 40),
       target_equity_multiple: text(f, 'target_equity_multiple', 40),
       pref_compounding: text(f, 'pref_compounding', 20) ?? 'simple',
+      waterfall_type: waterfallType(f),
       gp_catch_up: text(f, 'gp_catch_up', 200),
       carry_split: text(f, 'carry_split', 200),
       notes: text(f, 'terms_notes', 2000),

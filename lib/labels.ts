@@ -85,3 +85,9 @@ export const HOLD_LABELS: Record<string, string> = {
   not_now: 'Interested, not ready now',
   other: 'Other',
 };
+
+/** How distributions are calculated above the pref. Counsel confirms the LPA wording. */
+export const WATERFALL_TYPES: Record<string, string> = {
+  whole_fund: 'Whole fund (European): all contributed capital and the pref go back to investors before any GP carry',
+  deal_by_deal: 'Deal by deal (American): each property is calculated separately, usually with a GP clawback',
+};

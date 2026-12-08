@@ -3,6 +3,8 @@ import { notFound } from 'next/navigation';
 import { requireStaff, CAPITAL_ROLES } from '@/lib/session';
 import { Flash } from '@/lib/flash';
 import type { Fund } from '@/lib/funds';
+import { WATERFALL_TYPES } from '@/lib/labels';
+import { fmtMoney, fmtPct } from '@/lib/money';
 import { FundForm } from '../fund-form';
 import { updateFund, setSubscriptionTemplate, saveWireInstructions } from '../actions';
 
@@ -33,6 +35,7 @@ export default async function FundPage({ params, searchParams }: Props) {
         <p className="sub" style={{ marginBottom: 0 }}>Every change to these terms is kept in the audit log.</p>
       </div>
       <Flash ok={sp.ok} error={sp.error} />
+      <KeyTerms fund={fund as unknown as Fund} />
       <div className="card stack" id="onboarding" style={{ gap: 14 }}>
         <div>
           <h2>Investor onboarding</h2>
@@ -64,6 +67,41 @@ export default async function FundPage({ params, searchParams }: Props) {
       </div>
 
       <FundForm fund={fund as Fund} action={updateFund.bind(null, id)} canEdit={canEdit} submitLabel="Save terms" />
+    </div>
+  );
+}
+
+/** The terms every investor document must agree on. Shows what's decided and what isn't. */
+function KeyTerms({ fund }: { fund: Fund }) {
+  const t = (fund.terms ?? {}) as Record<string, string | null>;
+  const structure: Record<string, string> = { limited_partnership: 'Limited partnership (GP/LP)', llc: 'LLC (manager/members)', master_feeder: 'Master-feeder' };
+  const items: [string, string | null][] = [
+    ['Fund size', Number(fund.target_size) > 0 ? fmtMoney(fund.target_size, true) : null],
+    ['Preferred return', Number(fund.pref_rate) > 0 ? `${fmtPct(fund.pref_rate)} (${String(t.pref_compounding ?? 'simple').replace('_', ' ')})` : null],
+    ['Management fee', Number(fund.mgmt_fee_rate) > 0 ? `${fmtPct(fund.mgmt_fee_rate)} per year` : null],
+    ['Minimum commitment', Number(fund.min_commitment) > 0 ? fmtMoney(fund.min_commitment) : null],
+    ['Distribution waterfall', t.waterfall_type ? WATERFALL_TYPES[t.waterfall_type]?.split(':')[0] ?? null : null],
+    ['Carry split / catch-up', t.carry_split ? `${t.carry_split}${t.gp_catch_up ? `; catch-up: ${t.gp_catch_up}` : ''}` : null],
+    ['Target markets', t.target_markets],
+    ['Legal structure and entities', t.legal_structure ? [structure[t.legal_structure] ?? t.legal_structure, t.fund_entity, t.gp_entity, t.manager_entity].filter(Boolean).join(' · ') : null],
+  ];
+  const open = items.filter(([, v]) => !v).length;
+  return (
+    <div className="card" id="key-terms">
+      <div className="row between">
+        <h2 style={{ margin: 0 }}>Key terms for the investor package</h2>
+        <span className={`pill ${open ? 'warn' : 'good'}`}>{open ? `${open} not decided` : 'All set'}</span>
+      </div>
+      <p className="small muted">
+        The PPM, LPA, subscription agreement, investor proposal, fact sheet, deck and financial model must all match these. Set them below, then upload the proposal and model to the Data room and run the consistency checker in Document Studio against the PPM and LPA.
+      </p>
+      <div className="table-wrap"><table>
+        <tbody>
+          {items.map(([k, v]) => (
+            <tr key={k}><td style={{ width: 230 }}>{k}</td><td>{v ?? <span className="pill warn">Not decided</span>}</td></tr>
+          ))}
+        </tbody>
+      </table></div>
     </div>
   );
 }

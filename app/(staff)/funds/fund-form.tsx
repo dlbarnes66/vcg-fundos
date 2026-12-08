@@ -1,4 +1,5 @@
 import type { Fund } from '@/lib/funds';
+import { WATERFALL_TYPES } from '@/lib/labels';
 
 const pctValue = (r: string | undefined) => (r == null ? '' : String(Number((Number(r) * 100).toFixed(4))));
 const num = (v: string | undefined) => (v == null ? '' : String(Number(v)));
@@ -56,6 +57,12 @@ export function FundForm({
               </select>
             </label>
             <label>Management fee (%)<input name="mgmt_fee_rate" inputMode="decimal" defaultValue={pctValue(fund?.mgmt_fee_rate)} placeholder="2" /></label>
+            <label>Distribution waterfall
+              <select name="waterfall_type" defaultValue={t.waterfall_type ?? ''}>
+                <option value="">Not decided</option>
+                {Object.entries(WATERFALL_TYPES).map(([k, l]) => <option key={k} value={k}>{l.split(':')[0]}</option>)}
+              </select>
+            </label>
             <label>GP catch-up<input name="gp_catch_up" defaultValue={t.gp_catch_up ?? ''} placeholder="e.g. 100% to GP until 20/80, or None" /></label>
             <label>Carry split (LP/GP)<input name="carry_split" defaultValue={t.carry_split ?? ''} placeholder="e.g. 80/20 above the pref" /></label>
           </div>
