@@ -4,7 +4,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 // /api/intake, /api/deals and /api/crm/sync authenticate with an API key, not a session.
 const PUBLIC_PATHS = ['/login', '/auth', '/api/intake', '/api/deals', '/api/crm/sync'];
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   // Fail with a readable message instead of a crash when Vercel env vars are missing.
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
     return new NextResponse(
