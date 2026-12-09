@@ -10,7 +10,7 @@ export async function GET(req: NextRequest) {
   const tokenHash = url.searchParams.get('token_hash');
   const type = url.searchParams.get('type') as EmailOtpType | null;
   const next = url.searchParams.get('next') ?? '/';
-  const safeNext = next.startsWith('/') && !next.startsWith('//') ? next : '/';
+  const safeNext = next.startsWith('/') && !next.startsWith('//') && !next.includes('\\') ? next : '/';
 
   const fail = (code: string) => NextResponse.redirect(new URL(`/login?error=${code}`, url.origin));
   if (!tokenHash || !type || !TYPES.includes(type)) return fail('link');

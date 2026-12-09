@@ -42,7 +42,7 @@ export async function removeFactor(factorId: string) {
 export async function verifyMfa(formData: FormData) {
   const code = String(formData.get('code') ?? '').replace(/\s/g, '');
   const next = String(formData.get('next') ?? '/');
-  const safeNext = next.startsWith('/') && !next.startsWith('//') ? next : '/';
+  const safeNext = next.startsWith('/') && !next.startsWith('//') && !next.includes('\\') ? next : '/';
   const supabase = await createClient();
   const { data: list } = await supabase.auth.mfa.listFactors();
   const factor = list?.totp?.find((f) => f.status === 'verified');
