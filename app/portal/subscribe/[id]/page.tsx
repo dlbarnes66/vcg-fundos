@@ -6,6 +6,8 @@ import { INVESTOR_TYPES, US_STATES, OFFERING_CATEGORIES } from '@/lib/labels';
 import { ESIGN_CONSENT } from '@/lib/esign';
 import { saveProfile, uploadFile, acknowledgeDocs, setAccreditation, signSubscription, submitSubscription, signW9 } from '../actions';
 import { TAX_CLASSES, W9_CERTIFICATIONS, W9_IRS_CONSENT_NOTE } from '@/lib/w9';
+import { viConfig } from '@/lib/verifyinvestor';
+import { VerifyButton } from './verify-button';
 
 const W9_DEFAULT: Record<string, string> = { individual: 'individual', joint: 'individual', trust: 'trust_estate', partnership: 'partnership', corporation: 'c_corp' };
 
@@ -38,6 +40,11 @@ export default async function SubscribePage({ params, searchParams }: Props) {
     sub.accreditation_document_id ? supabase.from('documents').select('id, title').eq('id', sub.accreditation_document_id).maybeSingle() : Promise.resolve({ data: null }),
     sub.signed_packet_id ? supabase.from('documents').select('id, title').eq('id', sub.signed_packet_id).maybeSingle() : Promise.resolve({ data: null }),
   ]);
+  const { data: check } = await supabase.from('accreditation_checks')
+    .select('status, verified_expires_at, completed_at').eq('investor_id', sub.investor_id)
+    .order('created_at', { ascending: false }).limit(1).maybeSingle();
+  const viReady = viConfig().ready;
+  const verifiedOnline = sub.accreditation_basis === 'verification_service';
   const { data: template } = fund?.subscription_doc_id
     ? await supabase.from('documents').select('id, title').eq('id', fund.subscription_doc_id).maybeSingle()
     : { data: null };
@@ -209,21 +216,47 @@ export default async function SubscribePage({ params, searchParams }: Props) {
         <section className="card" id="accreditation">
           <Step n={4} title="Accredited investor verification" done={steps.accreditation} />
           <p className="small muted" style={{ marginTop: -4 }}>
-            This offering is limited to accredited investors, and the fund must verify your status. Upload a letter from your CPA, attorney, registered investment adviser or broker-dealer confirming you&apos;re accredited, dated within the last 90 days. You can also use a verification service and upload its letter.
+            This offering is limited to accredited investors, and the fund must verify your status.
           </p>
-          <form action={setAccreditation.bind(null, id)} className="stack" style={{ gap: 10 }}>
-            <fieldset disabled={!editable} style={{ border: 0, padding: 0, margin: 0 }} className="stack">
-              {BASES.map(([k, l]) => (
-                <label key={k} className="row" style={{ flexDirection: 'row', fontWeight: 400, color: 'var(--ink)', alignItems: 'flex-start' }}>
-                  <input type="radio" name="basis" value={k} defaultChecked={sub.accreditation_basis === k} required style={{ marginTop: 3 }} /> {l}
-                </label>
-              ))}
-              <label>Anything to add (optional)<input name="note" defaultValue={sub.accreditation_note ?? ''} /></label>
-              {editable && <div><button type="submit" className="ghost">Save</button></div>}
-            </fieldset>
-          </form>
-          {accDoc && <p className="small">Letter on file: <a href={`/files/${accDoc.id}`} target="_blank" rel="noopener">{accDoc.title}</a></p>}
-          {editable && <UploadForm action={uploadFile.bind(null, id, 'accreditation')} label={accDoc ? 'Replace letter' : 'Upload verification letter'} />}
+          {check && (
+            <p className="small">
+              <strong>Online verification:</strong>{' '}
+              {check.status === 'accredited' ? `verified by VerifyInvestor, valid until ${check.verified_expires_at}.`
+                : check.status === 'not_accredited' ? "VerifyInvestor couldn't confirm accredited status. Contact the fund manager, or upload a letter below."
+                : check.status === 'declined' || check.status === 'expired' ? 'not completed. You can start again below.'
+                : 'in progress with VerifyInvestor. They usually finish within a business day.'}
+            </p>
+          )}
+          {viReady && editable && !verifiedOnline && check?.status !== 'accredited' && (
+            <div className="stack" style={{ gap: 6, marginBottom: 12 }}>
+              <p className="small" style={{ margin: 0 }}>
+                <strong>Fastest:</strong> verify online with VerifyInvestor. You&apos;ll upload proof (tax returns, a CPA letter or account statements) in a secure window, and the certificate comes back here automatically.
+              </p>
+              <VerifyButton subId={id} label={check && ['started', 'in_progress'].includes(check.status) ? 'Continue verification' : 'Verify with VerifyInvestor'} />
+            </div>
+          )}
+          {verifiedOnline ? (
+            accDoc && <p className="small">Certificate on file: <a href={`/files/${accDoc.id}`} target="_blank" rel="noopener">{accDoc.title}</a></p>
+          ) : (
+            <>
+              <p className="small muted">
+                {viReady ? 'Or upload' : 'Upload'} a letter from your CPA, attorney, registered investment adviser or broker-dealer confirming you&apos;re accredited, dated within the last 90 days.
+              </p>
+              <form action={setAccreditation.bind(null, id)} className="stack" style={{ gap: 10 }}>
+                <fieldset disabled={!editable} style={{ border: 0, padding: 0, margin: 0 }} className="stack">
+                  {BASES.map(([k, l]) => (
+                    <label key={k} className="row" style={{ flexDirection: 'row', fontWeight: 400, color: 'var(--ink)', alignItems: 'flex-start' }}>
+                      <input type="radio" name="basis" value={k} defaultChecked={sub.accreditation_basis === k} required style={{ marginTop: 3 }} /> {l}
+                    </label>
+                  ))}
+                  <label>Anything to add (optional)<input name="note" defaultValue={sub.accreditation_note ?? ''} /></label>
+                  {editable && <div><button type="submit" className="ghost">Save</button></div>}
+                </fieldset>
+              </form>
+              {accDoc && <p className="small">Letter on file: <a href={`/files/${accDoc.id}`} target="_blank" rel="noopener">{accDoc.title}</a></p>}
+              {editable && <UploadForm action={uploadFile.bind(null, id, 'accreditation')} label={accDoc ? 'Replace letter' : 'Upload verification letter'} />}
+            </>
+          )}
         </section>
 
         {/* 5. Sign */}

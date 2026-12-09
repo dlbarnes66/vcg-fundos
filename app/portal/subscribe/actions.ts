@@ -221,3 +221,41 @@ export async function signW9(subId: string, formData: FormData) {
   }
   done(subId, 'w9', err);
 }
+
+// ───────────── Accredited-investor verification (VerifyInvestor) ─────────────
+
+export type StartVerification =
+  | { ok: true; scriptUrl: string; embedToken: string; identifier: string; legalName: string; email: string | null; portalName: string; dealName: string }
+  | { ok: false; error: string };
+
+/** Opens (or reuses) a verification and returns what the browser needs to show VerifyInvestor's window. */
+export async function startVerification(subId: string): Promise<StartVerification> {
+  try {
+    const { viConfig } = await import('@/lib/verifyinvestor');
+    const cfg = viConfig();
+    if (!cfg.ready) throw new Error('Online verification is not available yet. Upload a verification letter instead.');
+    const { supabase } = await ctx(subId);
+    const { data, error } = await supabase.rpc('lp_start_verification', { p_sub: subId });
+    if (error) throw error;
+    const r = data as { identifier: string; legal_name: string; email: string | null; portal_name: string; deal_name: string };
+    return { ok: true, scriptUrl: cfg.scriptUrl, embedToken: cfg.embedToken, identifier: r.identifier, legalName: r.legal_name, email: r.email, portalName: r.portal_name, dealName: r.deal_name };
+  } catch (e) {
+    return { ok: false, error: errorText(e) };
+  }
+}
+
+/** Re-reads the investor's latest verification from VerifyInvestor (after they close its window). */
+export async function refreshVerification(subId: string): Promise<{ status?: string; error?: string }> {
+  try {
+    const { supabase, sub } = await ctx(subId);
+    // RLS: the investor can only see their own checks, so this also proves ownership.
+    const { data: check } = await supabase.from('accreditation_checks').select('identifier').eq('investor_id', sub.investor_id)
+      .order('created_at', { ascending: false }).limit(1).maybeSingle();
+    if (!check) return { status: 'none' };
+    const { syncVerification } = await import('@/lib/accreditation-sync');
+    const r = await syncVerification(check.identifier);
+    return { status: r.status };
+  } catch (e) {
+    return { error: errorText(e) };
+  }
+}

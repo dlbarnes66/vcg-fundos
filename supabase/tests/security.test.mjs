@@ -7,7 +7,7 @@ const db = new PGlite();
 const ok = (c, m) => { if (!c) { console.error('FAIL:', m); process.exitCode = 1; } else console.log('pass:', m); };
 
 await db.exec(`
-  create role anon; create role authenticated;
+  create role anon; create role authenticated; create role service_role;
   create schema auth; create schema storage;
   create table auth.users (id uuid primary key, email text, last_sign_in_at timestamptz);
   create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('test.jwt', true), ''), '{}')::jsonb $$;
@@ -17,7 +17,7 @@ await db.exec(`
   alter table storage.objects enable row level security;
   create function storage.foldername(name text) returns text[] language sql as $$ select string_to_array(name, '/') $$;
 `);
-for (const m of ['0001_init.sql', '0002_crm_handoff.sql', '0003_team_and_funds.sql', '0004_document_studio.sql', '0005_investor_onboarding.sql', '0006_mfa_notify_cleanup.sql', '0007_counsel_role.sql', '0008_counsel_review.sql', '0009_compliance_tracking.sql', '0010_lpa_category.sql', '0011_capital_calls.sql', '0012_accountant_role.sql', '0013_accountant_access.sql', '0014_cleanup_and_future_raise.sql', '0015_crm_sync_and_deals.sql']) await db.exec(readFileSync(`${root}/supabase/migrations/${m}`, 'utf8'));
+for (const m of ['0001_init.sql', '0002_crm_handoff.sql', '0003_team_and_funds.sql', '0004_document_studio.sql', '0005_investor_onboarding.sql', '0006_mfa_notify_cleanup.sql', '0007_counsel_role.sql', '0008_counsel_review.sql', '0009_compliance_tracking.sql', '0010_lpa_category.sql', '0011_capital_calls.sql', '0012_accountant_role.sql', '0013_accountant_access.sql', '0014_cleanup_and_future_raise.sql', '0015_crm_sync_and_deals.sql', '0016_verifyinvestor.sql']) await db.exec(readFileSync(`${root}/supabase/migrations/${m}`, 'utf8'));
 await db.exec(readFileSync(`${root}/supabase/seed.sql`, 'utf8'));
 
 const owner = '11111111-1111-1111-1111-111111111111';
@@ -538,4 +538,78 @@ threw = false;
 try { await as(owner, `insert into deals (organization_id, external_id, name) values ('${vcgOrg}','x','Direct')`); } catch { threw = true; }
 ok(threw, 'deals can only be created through intake_deal');
 ok((await db.query(`select count(*)::int n from audit_events where target_table='deals'`)).rows[0].n >= 2, 'deal changes are audited');
+}
+
+// ── VerifyInvestor accreditation (0016) ──
+{
+const vInv = (await db.query(`insert into investors (organization_id,display_name,email,portal_user_id) values ('${vcgOrg}','Vera Verify','vera@example.com',null) returning id`)).rows[0].id;
+const lpV = '9a9a9a9a-9a9a-4a9a-9a9a-9a9a9a9a9a9a';
+await db.exec(`insert into auth.users (id,email) values ('${lpV}','vera@example.com');
+  insert into memberships (organization_id,user_id,role) values ('${vcgOrg}','${lpV}','investor');
+  update investors set portal_user_id='${lpV}' where id='${vInv}';`);
+const vFund = (await db.query(`select id from funds where organization_id='${vcgOrg}' order by created_at limit 1`)).rows[0].id;
+const vSub = (await db.query(`insert into subscriptions (organization_id,fund_id,investor_id,legal_name) values ('${vcgOrg}','${vFund}','${vInv}','Vera Q. Verify') returning id`)).rows[0].id;
+
+threw = false; try { await as(lpA, `select lp_start_verification('${vSub}')`); } catch { threw = true; }
+ok(threw, 'another investor cannot start a verification on this subscription');
+const st = (await as(lpV, `select lp_start_verification('${vSub}') r`)).rows[0].r;
+ok(/^vi_[0-9a-f]{64}$/.test(st.identifier) && st.legal_name === 'Vera Q. Verify' && st.email === 'vera@example.com', 'investor starts a verification with a random identifier and prefilled name/email');
+const st2 = (await as(lpV, `select lp_start_verification('${vSub}') r`)).rows[0].r;
+ok(st2.identifier === st.identifier, 'clicking again reuses the open verification');
+ok((await db.query(`select accreditation_status from investors where id='${vInv}'`)).rows[0].accreditation_status === 'pending', 'investor shows as pending');
+ok((await as(lpV, `select * from accreditation_checks`)).rows.length === 1, 'investor sees own check');
+ok((await as(lpA, `select * from accreditation_checks`)).rows.length === 0, 'other investors cannot see it');
+ok((await as(other, `select * from accreditation_checks`)).rows.length === 0, 'other org cannot see it');
+ok((await as(owner, `select * from accreditation_checks`)).rows.length === 1, 'staff see it');
+
+for (const who of [lpV, owner]) {
+  threw = false;
+  try { await as(who, `select vi_record_result('${st.identifier}','123','accredited','accredited',current_date + 90, now(), null)`); } catch { threw = true; }
+  ok(threw, `${who === owner ? 'staff' : 'investor'} cannot record a verification result`);
+}
+threw = false; try { await as(lpV, `update accreditation_checks set status='accredited'`); } catch { threw = true; }
+const stillStarted = (await db.query(`select status from accreditation_checks where identifier='${st.identifier}'`)).rows[0].status === 'started';
+ok(stillStarted, 'investor cannot edit the check directly');
+
+async function asService(sql) {
+  await db.exec(`set role service_role;`);
+  try { return await db.query(sql); } finally { await db.exec(`reset role;`); }
+}
+await db.exec(`grant usage on schema public to service_role; grant all on all tables in schema public to service_role;`);
+threw = false; try { await asService(`select vi_record_result('vi_nope','1','accredited','accredited',current_date + 90, now(), null)`); } catch { threw = true; }
+ok(threw, 'unknown identifier rejected');
+threw = false; try { await asService(`select vi_record_result('${st.identifier}','1','accredited','accredited',current_date - 1, now(), null)`); } catch { threw = true; }
+ok(threw, 'accredited result needs a future expiry');
+await asService(`select vi_record_result('${st.identifier}','vr-1','in_progress','waiting_for_review',null,null,null)`);
+ok((await db.query(`select status, provider_request_id from accreditation_checks where identifier='${st.identifier}'`)).rows[0].provider_request_id === 'vr-1', 'progress recorded with provider request id');
+threw = false; try { await asService(`select vi_record_result('${st.identifier}','vr-OTHER','accredited','accredited',current_date + 90, now(), null)`); } catch { threw = true; }
+ok(threw, 'a different provider request cannot overwrite the check');
+
+const someoneElse = (await db.query(`insert into investors (organization_id,display_name) values ('${vcgOrg}','Someone Else') returning id`)).rows[0].id;
+const otherDoc = (await db.query(`insert into documents (organization_id,title,category,visibility,investor_id,storage_path) values ('${vcgOrg}','x','accreditation','investor','${someoneElse}','${vcgOrg}/lp/x/other.pdf') returning id`)).rows[0].id;
+threw = false; try { await asService(`select vi_record_result('${st.identifier}','vr-1','accredited','accredited',current_date + 90, now(), '${otherDoc}')`); } catch { threw = true; }
+ok(threw, "another investor's document cannot be filed as the certificate");
+
+const cert = (await db.query(`insert into documents (organization_id,title,category,visibility,investor_id,storage_path) values ('${vcgOrg}','VerifyInvestor certificate','accreditation','investor','${vInv}','${vcgOrg}/lp/${vInv}/vi-cert.pdf') returning id`)).rows[0].id;
+const res = (await asService(`select vi_record_result('${st.identifier}','vr-1','accredited','accredited',current_date + 90, now(), '${cert}') r`)).rows[0].r;
+ok(res.status === 'accredited', 'accredited result recorded');
+const vi = (await db.query(`select * from investors where id='${vInv}'`)).rows[0];
+ok(vi.accreditation_status === 'verified' && vi.accreditation_expires_at && vi.accreditation_verified_at, 'investor marked verified with dates');
+const vs = (await db.query(`select * from subscriptions where id='${vSub}'`)).rows[0];
+ok(vs.accreditation_basis === 'verification_service' && vs.accreditation_document_id === cert, 'step 4 completed with the certificate on file');
+await asService(`select vi_record_result('${st.identifier}','vr-1','accredited','accredited',current_date + 90, now(), '${cert}')`);
+ok((await db.query(`select count(*)::int n from investor_activities where investor_id='${vInv}' and body like 'VerifyInvestor verified%'`)).rows[0].n === 1, 'repeat webhook is idempotent (one activity)');
+threw = false; try { await as(lpV, `select lp_start_verification('${vSub}')`); } catch { threw = true; }
+ok(threw, 'cannot start another verification while verified');
+
+// a not-accredited result on a fresh investor
+const nInv = (await db.query(`insert into investors (organization_id,display_name,email,portal_user_id) values ('${vcgOrg}','Nate No','nate@example.com',null) returning id`)).rows[0].id;
+const lpN = '9b9b9b9b-9b9b-4b9b-9b9b-9b9b9b9b9b9b';
+await db.exec(`insert into auth.users (id,email) values ('${lpN}','nate@example.com'); insert into memberships (organization_id,user_id,role) values ('${vcgOrg}','${lpN}','investor'); update investors set portal_user_id='${lpN}' where id='${nInv}';`);
+const nSub = (await db.query(`insert into subscriptions (organization_id,fund_id,investor_id) values ('${vcgOrg}','${vFund}','${nInv}') returning id`)).rows[0].id;
+const nst = (await as(lpN, `select lp_start_verification('${nSub}') r`)).rows[0].r;
+await asService(`select vi_record_result('${nst.identifier}','vr-2','not_accredited','not_accredited',null,now(),null)`);
+ok((await db.query(`select accreditation_status from investors where id='${nInv}'`)).rows[0].accreditation_status === 'rejected', 'not-accredited result marks the investor rejected');
+ok((await db.query(`select accreditation_basis from subscriptions where id='${nSub}'`)).rows[0].accreditation_basis === null, 'not-accredited result does not complete step 4');
+ok((await db.query(`select count(*)::int n from audit_events where target_table='accreditation_checks'`)).rows[0].n >= 3, 'verification changes are audited');
 }

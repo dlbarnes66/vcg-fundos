@@ -75,3 +75,24 @@ export async function returnSub(subId: string, formData: FormData) {
   }
   back(`/subscriptions/${subId}`, err ? 'error' : 'ok', err ?? 'Sent back to the investor.');
 }
+
+/** Re-reads the investor's latest VerifyInvestor result (if the webhook was missed). */
+export async function refreshVerificationStaff(subId: string) {
+  let err: string | undefined;
+  let msg = 'Checked VerifyInvestor.';
+  try {
+    const { supabase } = await requireRole(WRITE_ROLES);
+    const { data: sub } = await supabase.from('subscriptions').select('investor_id').eq('id', subId).single();
+    if (!sub) throw new Error('Subscription not found');
+    const { data: check } = await supabase.from('accreditation_checks').select('identifier').eq('investor_id', sub.investor_id)
+      .order('created_at', { ascending: false }).limit(1).maybeSingle();
+    if (!check) throw new Error('This investor has not started online verification.');
+    const { syncVerification } = await import('@/lib/accreditation-sync');
+    const r = await syncVerification(check.identifier);
+    msg = `VerifyInvestor status: ${r.status.replace('_', ' ')}.`;
+  } catch (e) {
+    err = errorText(e);
+  }
+  revalidatePath(`/subscriptions/${subId}`);
+  back(`/subscriptions/${subId}`, err ? 'error' : 'ok', err ?? msg);
+}

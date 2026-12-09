@@ -2,7 +2,7 @@ import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
 // /api/intake, /api/deals and /api/crm/sync authenticate with an API key, not a session.
-const PUBLIC_PATHS = ['/login', '/auth', '/api/intake', '/api/deals', '/api/crm/sync'];
+const PUBLIC_PATHS = ['/login', '/auth', '/api/intake', '/api/deals', '/api/crm/sync', '/api/verifyinvestor/webhook'];
 
 export async function proxy(request: NextRequest) {
   // Fail with a readable message instead of a crash when Vercel env vars are missing.

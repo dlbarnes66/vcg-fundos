@@ -111,7 +111,7 @@ curl -X POST "$FUNDOS_URL/api/intake" \
 
 ## Investor onboarding
 
-Investors subscribe in their portal in five steps: **investor information**, **W-9** (filled in and e-signed online as a substitute Form W-9, or uploaded), **read the offering documents**, **accreditation verification letter**, and **e-signature**. Then you review and approve.
+Investors subscribe in their portal in five steps: **investor information**, **W-9** (filled in and e-signed online as a substitute Form W-9, or uploaded), **read the offering documents**, **accredited investor verification** (online through VerifyInvestor, or a letter), and **e-signature**. Then you review and approve.
 
 **Set up once per fund** (Funds → your fund → *Investor onboarding*):
 1. Upload the offering documents (PPM, LPA, fact sheet) to the Data room with category **Offering** and visibility **All investors**.
@@ -119,6 +119,12 @@ Investors subscribe in their portal in five steps: **investor information**, **W
 3. Owner only: enter the **wire instructions** and a phone number investors call to confirm them. Investors see these only after you accept their commitment.
 
 **Per investor:** invite them to the portal from their record. A subscription opens automatically for each fund that is *Raising*. You can also open one with **Open subscription**. When they submit, it appears in **Subscriptions** as *Ready for review*. **Approve** marks accreditation verified (with an expiry date), creates the accepted commitment, and moves them to Committed. **Send back** asks for changes, and they re-sign.
+
+**Online accreditation (VerifyInvestor):** for a Rule 506(c) raise you must take reasonable steps to verify each investor. With VerifyInvestor connected, step 4 shows **Verify with VerifyInvestor**: the investor uploads proof in VerifyInvestor's secure window, and when they confirm accredited status FundOS marks the investor verified, files the certificate in their private folder and completes step 4. Letters uploaded by hand still work. Setup:
+1. Run `supabase/migrations/0016_verifyinvestor.sql` in the Supabase SQL editor.
+2. Open an issuer account at verifyinvestor.com and ask support@verifyinvestor.com to enable the **Embedded API** (and staging credentials for testing). Add your FundOS domain (e.g. `funds.vcgnow.com`) to the embedded hosts.
+3. In VerifyInvestor settings, set the **WebHook URL** to `https://<your FundOS domain>/api/verifyinvestor/webhook` and generate a webhook secret.
+4. In Vercel set `VERIFYINVESTOR_ENV`, `VERIFYINVESTOR_API_TOKEN`, `VERIFYINVESTOR_EMBED_TOKEN` and `VERIFYINVESTOR_WEBHOOK_SECRET` (see `.env.example`), then redeploy. Webhooks aren't guaranteed, so both the investor (**Check status**) and staff (**Refresh from VerifyInvestor** on the subscription) can pull the latest result.
 
 **E-signature** is built in (no DocuSign fee): consent, typed signature, account, time, IP and device, plus a SHA-256 fingerprint of the exact PDF signed, all on a certificate page attached to the signed copy. Have fund counsel confirm they're comfortable with click-to-sign for your subscription agreement.
 
