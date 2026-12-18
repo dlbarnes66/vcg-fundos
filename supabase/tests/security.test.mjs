@@ -17,7 +17,7 @@ await db.exec(`
   alter table storage.objects enable row level security;
   create function storage.foldername(name text) returns text[] language sql as $$ select string_to_array(name, '/') $$;
 `);
-for (const m of ['0001_init.sql', '0002_crm_handoff.sql', '0003_team_and_funds.sql', '0004_document_studio.sql', '0005_investor_onboarding.sql', '0006_mfa_notify_cleanup.sql', '0007_counsel_role.sql', '0008_counsel_review.sql', '0009_compliance_tracking.sql', '0010_lpa_category.sql', '0011_capital_calls.sql', '0012_accountant_role.sql', '0013_accountant_access.sql', '0014_cleanup_and_future_raise.sql', '0015_crm_sync_and_deals.sql', '0016_verifyinvestor.sql']) await db.exec(readFileSync(`${root}/supabase/migrations/${m}`, 'utf8'));
+for (const m of ['0001_init.sql', '0002_crm_handoff.sql', '0003_team_and_funds.sql', '0004_document_studio.sql', '0005_investor_onboarding.sql', '0006_mfa_notify_cleanup.sql', '0007_counsel_role.sql', '0008_counsel_review.sql', '0009_compliance_tracking.sql', '0010_lpa_category.sql', '0011_capital_calls.sql', '0012_accountant_role.sql', '0013_accountant_access.sql', '0014_cleanup_and_future_raise.sql', '0015_crm_sync_and_deals.sql', '0016_verifyinvestor.sql', '0017_document_path_guard.sql']) await db.exec(readFileSync(`${root}/supabase/migrations/${m}`, 'utf8'));
 await db.exec(readFileSync(`${root}/supabase/seed.sql`, 'utf8'));
 
 const owner = '11111111-1111-1111-1111-111111111111';
@@ -463,6 +463,17 @@ threw = false; try { await as(cpa, `insert into documents (organization_id,title
 ok(threw, 'CPA cannot publish offering documents to investors');
 threw = false; try { await as(cpa, `insert into storage.objects (bucket_id,name) values ('documents','${vcgOrg}/ppm-new.pdf')`); } catch { threw = true; }
 ok(threw, 'CPA can only upload into the tax folder');
+// A documents row grants read access to the file it names: nobody may point one at a file outside their folder
+// (e.g. an investor upload whose row is gone). Two such orphaned files:
+const letterPath = `${vcgOrg}/lp/${invD}/orphan-letter.pdf`;
+const idPath = `${vcgOrg}/lp/${invD}/orphan-id.pdf`;
+await db.exec(`insert into storage.objects (bucket_id,name) values ('documents','${letterPath}'),('documents','${idPath}')`);
+threw = false; try { await as(cpa, `insert into documents (organization_id,title,category,visibility,storage_path,uploaded_by) values ('${vcgOrg}','K-1 notes','tax','internal','${letterPath}','${cpa}')`); } catch { threw = true; }
+ok(threw, "CPA cannot add a tax row that points at an investor's file");
+ok((await as(cpa, `select 1 from storage.objects where name='${letterPath}'`)).rows.length === 0, "CPA still cannot open the investor's file");
+threw = false; try { await as(other, `insert into documents (organization_id,title,category,visibility,storage_path) values ('${otherOrg}','grab','general','internal','${idPath}')`, 'aal2'); } catch { threw = true; }
+ok(threw, "another organization cannot add a row pointing at VCG's files");
+ok((await as(other, `select 1 from storage.objects where name='${idPath}'`, 'aal2')).rows.length === 0, "another organization cannot open VCG's files");
 await as(owner, `select set_require_staff_mfa('${vcgOrg}', true)`, 'aal2');
 ok((await as(cpa, `select * from capital_transactions`)).rows.length === 0, 'when two-factor is required, CPA sees nothing without it');
 ok((await as(cpa, `select * from capital_transactions`, 'aal2')).rows.length > 0, 'and sees the books with two-factor');
