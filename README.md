@@ -28,7 +28,7 @@ Internal fund-management platform for Venture Collective Group, built multi-tena
 ## Setup (about 15 minutes)
 
 1. **Create a new Supabase project** for this app. Don't reuse the vcgnow portal project; keep investor financial data separate.
-2. **Run the schema.** Supabase → SQL Editor → run each file in `supabase/migrations/` in order (`0001_init.sql`, `0002_crm_handoff.sql`, `0003_team_and_funds.sql`, `0004_document_studio.sql`, `0005_investor_onboarding.sql`, `0006_mfa_notify_cleanup.sql`, `0007_counsel_role.sql`, `0008_counsel_review.sql`, `0009_compliance_tracking.sql`, `0010_lpa_category.sql`, `0011_capital_calls.sql`, `0012_accountant_role.sql` (run it by itself first), `0013_accountant_access.sql`, `0014_cleanup_and_future_raise.sql`). Then run `supabase/seed.sql` (this only defines the demo function).
+2. **Run the schema.** Supabase → SQL Editor → run each file in `supabase/migrations/` in order (`0001_init.sql`, `0002_crm_handoff.sql`, `0003_team_and_funds.sql`, `0004_document_studio.sql`, `0005_investor_onboarding.sql`, `0006_mfa_notify_cleanup.sql`, `0007_counsel_role.sql`, `0008_counsel_review.sql`, `0009_compliance_tracking.sql`, `0010_lpa_category.sql`, `0011_capital_calls.sql`, `0012_accountant_role.sql` (run it by itself first), `0013_accountant_access.sql`, `0014_cleanup_and_future_raise.sql`, `0015_crm_sync_and_deals.sql`, `0016_verifyinvestor.sql`, `0017_document_path_guard.sql`, `0018_investor_matching.sql`). Then run `supabase/seed.sql` (this only defines the demo function).
 3. **Create your login.** Authentication → Users → Add user (email + password, auto-confirm).
 4. **Make yourself owner.** In the SQL editor:
    ```sql
@@ -92,6 +92,15 @@ curl -X POST "$FUNDOS_URL/api/intake" \
 - **Compliance** (sidebar): accepting the first commitment in a fund creates **File Form D** (15 days after first sale, moved off weekends). The first accepted investor from each state creates a **state notice filing** reminder, to confirm with counsel, since some states need nothing. Recording Form D as filed schedules the **annual amendment**. Add your own deadlines, record filing numbers, or mark items *Not required* with a note. Overdue and upcoming items show on the dashboard.
 - Investors give their **home state** in onboarding (step 1); staff can set it on the investor record.
 - **Who opened what:** each investor record lists the portal documents they opened (count, first and last). The data room shows which investors opened each document.
+
+## AI investor matching
+
+**Investor pipeline → Best matches (AI)** ranks your contacts against one fund: a 0–100 fit score, a likely commitment range, the reasons, cautions (such as accreditation not yet verified, or an amount below the minimum) and a suggested next step. It ranks the current pipeline, or the future raise (506(b)) list for the next fund. Fill in each investor's **Matching profile** (typical check size, interests, preferred markets, hold period, experience) for better results.
+
+- Team only (owner, admin, investor relations, viewer). Never shown to investors, counsel or the accountant.
+- Claude receives investment facts only. Investors are labelled I1, I2…; names, emails, phone numbers and personal traits are never sent, and emails and phone numbers are stripped from notes.
+- It's a guide to who to follow up with first, not investment advice. The cautions FundOS adds (accreditation, minimum, 506(b) relationship) always apply, whatever the AI says.
+- Uses the same `ANTHROPIC_API_KEY` as Document Studio.
 
 ## Counsel review, audit log and exports
 

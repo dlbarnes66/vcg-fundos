@@ -17,7 +17,7 @@ await db.exec(`
   alter table storage.objects enable row level security;
   create function storage.foldername(name text) returns text[] language sql as $$ select string_to_array(name, '/') $$;
 `);
-for (const m of ['0001_init.sql', '0002_crm_handoff.sql', '0003_team_and_funds.sql', '0004_document_studio.sql', '0005_investor_onboarding.sql', '0006_mfa_notify_cleanup.sql', '0007_counsel_role.sql', '0008_counsel_review.sql', '0009_compliance_tracking.sql', '0010_lpa_category.sql', '0011_capital_calls.sql', '0012_accountant_role.sql', '0013_accountant_access.sql', '0014_cleanup_and_future_raise.sql', '0015_crm_sync_and_deals.sql', '0016_verifyinvestor.sql', '0017_document_path_guard.sql']) await db.exec(readFileSync(`${root}/supabase/migrations/${m}`, 'utf8'));
+for (const m of ['0001_init.sql', '0002_crm_handoff.sql', '0003_team_and_funds.sql', '0004_document_studio.sql', '0005_investor_onboarding.sql', '0006_mfa_notify_cleanup.sql', '0007_counsel_role.sql', '0008_counsel_review.sql', '0009_compliance_tracking.sql', '0010_lpa_category.sql', '0011_capital_calls.sql', '0012_accountant_role.sql', '0013_accountant_access.sql', '0014_cleanup_and_future_raise.sql', '0015_crm_sync_and_deals.sql', '0016_verifyinvestor.sql', '0017_document_path_guard.sql', '0018_investor_matching.sql']) await db.exec(readFileSync(`${root}/supabase/migrations/${m}`, 'utf8'));
 await db.exec(readFileSync(`${root}/supabase/seed.sql`, 'utf8'));
 
 const owner = '11111111-1111-1111-1111-111111111111';
@@ -623,4 +623,37 @@ await asService(`select vi_record_result('${nst.identifier}','vr-2','not_accredi
 ok((await db.query(`select accreditation_status from investors where id='${nInv}'`)).rows[0].accreditation_status === 'rejected', 'not-accredited result marks the investor rejected');
 ok((await db.query(`select accreditation_basis from subscriptions where id='${nSub}'`)).rows[0].accreditation_basis === null, 'not-accredited result does not complete step 4');
 ok((await db.query(`select count(*)::int n from audit_events where target_table='accreditation_checks'`)).rows[0].n >= 3, 'verification changes are audited');
+}
+
+// ── AI investor matching (internal only) ──
+{
+const mInv = (await db.query(`select id from investors where organization_id='${vcgOrg}' order by created_at limit 1`)).rows[0].id;
+await as(ir, `update investors set check_size_min=50000, check_size_max=150000, interests='{veteran_housing,multifamily}', hold_tolerance='7_10', re_experience='some' where id='${mInv}'`, 'aal2');
+ok((await db.query(`select hold_tolerance from investors where id='${mInv}'`)).rows[0].hold_tolerance === '7_10', 'IR can fill in the matching profile');
+threw = false; try { await as(ir, `update investors set check_size_min=200000, check_size_max=100000 where id='${mInv}'`, 'aal2'); } catch { threw = true; }
+ok(threw, 'check size minimum cannot exceed maximum');
+
+const run = (await as(ir, `insert into investor_match_runs (organization_id,fund_id,mode,investor_count,created_by) values ('${vcgOrg}','${fund3}','current',1,'${ir}') returning id`, 'aal2')).rows[0].id;
+await as(ir, `insert into investor_matches (organization_id,run_id,investor_id,score,reasons,next_step) values ('${vcgOrg}','${run}','${mInv}',82,'Fits check size','Call this week')`, 'aal2');
+ok((await as(owner, `select score from investor_matches where run_id='${run}'`, 'aal2')).rows[0].score === 82, 'team can read match results');
+threw = false; try { await as(ir, `insert into investor_match_runs (organization_id,fund_id,mode,created_by) values ('${vcgOrg}','${fund3}','current','${owner}')`, 'aal2'); } catch { threw = true; }
+ok(threw, 'a run cannot be recorded in someone else\'s name');
+threw = false; try { await as(owner, `insert into investor_matches (organization_id,run_id,investor_id,score) values ('${vcgOrg}','${run}','${mInv}',90)`, 'aal2'); } catch { threw = true; }
+ok(threw, 'results can only be added to your own run');
+threw = false; try { await as(ir, `insert into investor_matches (organization_id,run_id,investor_id,score) values ('${vcgOrg}','${run}','${mInv}',150)`, 'aal2'); } catch { threw = true; }
+ok(threw, 'scores are 0 to 100');
+ok((await as(lpA, `select 1 from investor_matches`)).rows.length === 0, 'investors never see match scores');
+ok((await as(cpa, `select 1 from investor_matches`, 'aal2')).rows.length === 0, 'accountant does not see match scores');
+const counselId = (await db.query(`select id from auth.users where email='jane@savvi.law'`)).rows[0]?.id;
+if (counselId) ok((await as(counselId, `select 1 from investor_match_runs`, 'aal2')).rows.length === 0, 'counsel does not see match runs');
+ok((await as(other, `select 1 from investor_matches`)).rows.length === 0, 'other organizations see nothing');
+await as(ir, `delete from investor_match_runs where id='${run}'`, 'aal2');
+ok((await db.query(`select 1 from investor_matches where run_id='${run}'`)).rows.length === 0, 'deleting a run removes its results');
+}
+{
+ok((await as(lpA, `select * from match_doc_opens('${vcgOrg}')`)).rows.length === 0, 'investors cannot read data-room open counts');
+await db.exec(`insert into document_access_log (organization_id, document_id, user_id) select organization_id, id, '${lpA}' from documents where organization_id='${vcgOrg}' limit 1`);
+const opens = (await as(ir, `select * from match_doc_opens('${vcgOrg}') where user_id='${lpA}'`, 'aal2')).rows;
+ok(opens.length === 1 && opens[0].opens >= 1, 'team can read open counts for matching');
+ok((await as(other, `select * from match_doc_opens('${vcgOrg}')`)).rows.length === 0, 'other organizations cannot read open counts');
 }

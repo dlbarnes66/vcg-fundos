@@ -6,6 +6,7 @@ import { parseAmount } from '@/lib/money';
 import { back, errorText } from '@/lib/flash';
 import { STAGES, stageLabel, HOLD_LABELS } from '@/lib/labels';
 import { signInLink, sendInviteEmail, type InviteState } from '@/lib/invite';
+import { INTERESTS, HOLD_TOLERANCE, RE_EXPERIENCE } from '@/lib/matching';
 
 const str = (f: FormData, k: string) => {
   const v = String(f.get(k) ?? '').trim();
@@ -272,4 +273,35 @@ export async function deleteInvestor(id: string, formData: FormData) {
   if (err) back(`/investors/${id}`, 'error', err);
   revalidatePath('/', 'layout');
   back('/investors', 'ok', `Deleted ${name} and their records.`);
+}
+
+/** What the investor has told you about how they invest: used by AI matching. */
+export async function saveMatchProfile(id: string, formData: FormData) {
+  let err: string | undefined;
+  try {
+    const { supabase } = await requireRole(WRITE_ROLES);
+    const pick = (k: string, allowed: string[]) => {
+      const v = str(formData, k);
+      if (v && !allowed.includes(v)) throw new Error('Unknown choice');
+      return v;
+    };
+    const lo = optAmount(formData, 'check_size_min');
+    const hi = optAmount(formData, 'check_size_max');
+    if (lo && hi && Number(lo) > Number(hi)) throw new Error('The smallest check size is larger than the largest');
+    const interests = formData.getAll('interests').map(String).filter((k) => INTERESTS.some(([x]) => x === k));
+    const markets = str(formData, 'preferred_markets');
+    if (markets && markets.length > 300) throw new Error('Preferred markets is too long');
+    const { error } = await supabase.from('investors').update({
+      check_size_min: lo,
+      check_size_max: hi,
+      interests,
+      preferred_markets: markets,
+      hold_tolerance: pick('hold_tolerance', HOLD_TOLERANCE.map(([k]) => k)),
+      re_experience: pick('re_experience', RE_EXPERIENCE.map(([k]) => k)),
+    }).eq('id', id);
+    if (error) throw error;
+  } catch (e) {
+    err = errorText(e);
+  }
+  back(`/investors/${id}`, err ? 'error' : 'ok', err ?? 'Matching profile saved.');
 }

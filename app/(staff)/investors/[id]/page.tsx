@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { INTERESTS, HOLD_TOLERANCE, RE_EXPERIENCE } from '@/lib/matching';
 import { notFound } from 'next/navigation';
 import { requireStaff, WRITE_ROLES, CAPITAL_ROLES } from '@/lib/session';
 import { getFunds } from '@/lib/funds';
@@ -6,7 +7,7 @@ import { STAGES, INVESTOR_TYPES, ACCREDITATION, US_STATES, HOLD_LABELS, txnLabel
 import { fmtMoney } from '@/lib/money';
 import { Flash } from '@/lib/flash';
 import { prefEstimate, type CapitalEvent } from '@/lib/pref';
-import { updateInvestor, addActivity, addCommitment, setCommitmentStatus, invitePortal, sendPortalLink, holdForFutureRaise, returnToPipeline, deleteInvestor } from '../actions';
+import { updateInvestor, addActivity, addCommitment, setCommitmentStatus, invitePortal, sendPortalLink, holdForFutureRaise, saveMatchProfile, returnToPipeline, deleteInvestor } from '../actions';
 import { InviteForm } from '@/app/invite-result';
 import { startSubscription } from '../../subscriptions/actions';
 
@@ -20,6 +21,9 @@ export default async function InvestorPage({ params, searchParams }: Props) {
   const canCapital = CAPITAL_ROLES.includes(role);
 
   const { data: inv } = await supabase.from('investors').select('*').eq('id', id).maybeSingle();
+  const { data: lastMatch } = await supabase.from('investor_matches')
+    .select('score, next_step, investor_match_runs!inner(created_at, mode, funds(name))')
+    .eq('investor_id', id).order('investor_match_runs(created_at)', { ascending: false }).limit(1).maybeSingle();
   if (!inv) notFound();
 
   const [funds, { data: commitments }, { data: activity }, { data: txns }, { data: accounts }] = await Promise.all([
@@ -135,6 +139,47 @@ export default async function InvestorPage({ params, searchParams }: Props) {
         </div>
       </div>
 
+
+      {canWrite && (
+        <form className="card" action={saveMatchProfile.bind(null, id)}>
+          <div className="row between">
+            <h2 style={{ margin: 0 }}>Matching profile</h2>
+            {lastMatch && (() => {
+              const r = lastMatch.investor_match_runs as unknown as { created_at: string; funds: { name: string } | null };
+              return <Link href="/investors/matches" className="small">Fit {lastMatch.score}/100 for {r.funds?.name} · {new Date(r.created_at).toLocaleDateString()}</Link>;
+            })()}
+          </div>
+          <p className="small muted">What they&apos;ve told you about how they invest. Used by <Link href="/investors/matches">Best matches</Link>; leave blank what you don&apos;t know.</p>
+          <div className="form-grid">
+            <label>Typical check, from ($)<input name="check_size_min" inputMode="decimal" defaultValue={inv.check_size_min ? String(Number(inv.check_size_min)) : ''} placeholder="50000" /></label>
+            <label>Typical check, up to ($)<input name="check_size_max" inputMode="decimal" defaultValue={inv.check_size_max ? String(Number(inv.check_size_max)) : ''} placeholder="250000" /></label>
+            <label>Comfortable holding
+              <select name="hold_tolerance" defaultValue={inv.hold_tolerance ?? ''}>
+                <option value="">Unknown</option>
+                {HOLD_TOLERANCE.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </label>
+            <label>Real estate experience
+              <select name="re_experience" defaultValue={inv.re_experience ?? ''}>
+                <option value="">Unknown</option>
+                {RE_EXPERIENCE.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </label>
+            <label>Preferred markets<input name="preferred_markets" defaultValue={inv.preferred_markets ?? ''} placeholder="e.g. North Carolina, Southeast" /></label>
+          </div>
+          <fieldset style={{ border: 0, padding: 0, margin: '12px 0 0' }}>
+            <legend className="small" style={{ fontWeight: 600, marginBottom: 6 }}>Interested in</legend>
+            <div className="row">
+              {INTERESTS.map(([k, l]) => (
+                <label key={k} className="row small" style={{ flexDirection: 'row', fontWeight: 400, gap: 6 }}>
+                  <input type="checkbox" name="interests" value={k} defaultChecked={(inv.interests ?? []).includes(k)} /> {l}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <div style={{ marginTop: 12 }}><button type="submit" className="ghost">Save matching profile</button></div>
+        </form>
+      )}
 
       {canWrite && (
         <form className="card" action={holdForFutureRaise.bind(null, id)}>

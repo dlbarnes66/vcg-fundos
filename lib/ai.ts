@@ -35,11 +35,12 @@ export type Block =
 
 export async function claude(opts: { system: string; content: Block[]; maxTokens?: number }) {
   if (!aiReady()) throw new Error('AI is not connected. Add ANTHROPIC_API_KEY in Vercel (type: Secret).');
+  const modelId = await model();
   const res = await fetch(`${API}/messages`, {
     method: 'POST',
     headers: headers(),
     body: JSON.stringify({
-      model: await model(),
+      model: modelId,
       max_tokens: opts.maxTokens ?? 4000,
       system: opts.system,
       messages: [{ role: 'user', content: opts.content }],
@@ -54,5 +55,5 @@ export async function claude(opts: { system: string; content: Block[]; maxTokens
   }
   const json = (await res.json()) as { content: { type: string; text?: string }[]; stop_reason?: string };
   const text = json.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
-  return { text, truncated: json.stop_reason === 'max_tokens' };
+  return { text, truncated: json.stop_reason === 'max_tokens', model: modelId };
 }

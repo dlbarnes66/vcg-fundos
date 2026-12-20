@@ -38,6 +38,7 @@ export default async function InvestorsPage({ searchParams }: { searchParams: Se
           <Link href={sp.show === 'all' ? '/investors' : '/investors?show=all'} className="small">
             {sp.show === 'all' ? 'Hide declined' : 'Show declined'}
           </Link>
+          <Link href="/investors/matches" className="small">Best matches (AI)</Link>
           <Link href="/investors/future" className="small">Future raise (506(b)) · {heldCount ?? 0}</Link>
         </form>
       </div>
