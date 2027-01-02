@@ -2,9 +2,9 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { Enroll } from './enroll';
-import { removeFactor } from './actions';
+import { removeFactor, changePassword } from './actions';
 
-type Search = Promise<{ ok?: string; error?: string; removed?: string; required?: string }>;
+type Search = Promise<{ ok?: string; error?: string; removed?: string; required?: string; pwok?: string; pwerror?: string }>;
 
 export default async function SecurityPage({ searchParams }: { searchParams: Search }) {
   const sp = await searchParams;
@@ -43,6 +43,17 @@ export default async function SecurityPage({ searchParams }: { searchParams: Sea
             <Enroll />
           </>
         )}
+        <h2 id="password" style={{ marginBottom: 0 }}>Change password</h2>
+        {sp.pwok && <div className="alert ok">Password changed. Any other devices were signed out.</div>}
+        {sp.pwerror && <div className="alert error">{sp.pwerror}</div>}
+        <form action={changePassword} className="stack" style={{ gap: 10 }}>
+          <label>Current password<input type="password" name="current" autoComplete="current-password" required /></label>
+          <label>New password<input type="password" name="password" autoComplete="new-password" minLength={12} required /></label>
+          <label>New password again<input type="password" name="confirm" autoComplete="new-password" minLength={12} required /></label>
+          <p className="small muted" style={{ margin: 0 }}>At least 12 characters. A short phrase of four or five words is easy to remember and hard to guess.</p>
+          <div><button type="submit">Change password</button></div>
+        </form>
+
         <Link href="/" className="small">← Back to FundOS</Link>
       </div>
     </div>

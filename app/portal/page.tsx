@@ -48,7 +48,10 @@ export default async function Portal({ searchParams }: { searchParams: Promise<{
       <header style={{ background: 'var(--navy)', color: '#fff' }}>
         <div className="row between" style={{ maxWidth: 1000, margin: '0 auto', padding: '14px 16px' }}>
           <div className="brand" style={{ padding: 0 }}><span className="brand-mark">VCG</span> Investor Portal</div>
-          <form action={signOut}><button type="submit" className="ghost" style={{ color: '#fff', borderColor: '#4a5b85' }}>Sign out</button></form>
+          <div className="row" style={{ gap: 12 }}>
+            <Link href="/account/security" style={{ color: '#fff' }} className="small">Password &amp; security</Link>
+            <form action={signOut}><button type="submit" className="ghost" style={{ color: '#fff', borderColor: '#4a5b85' }}>Sign out</button></form>
+          </div>
         </div>
       </header>
 
